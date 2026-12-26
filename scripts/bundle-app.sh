@@ -39,14 +39,6 @@ PLIST
 
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
-KC="$HOME/Library/Application Support/Robalt/RobaltDev.keychain-db"
-IDENTITY="Robalt Development"
-if [ -f "$KC" ] && "$ROOT/scripts/make-signing-cert.sh" >/dev/null 2>&1 &&
-   security find-identity -v -p codesigning "$KC" 2>/dev/null | grep -q "$IDENTITY"; then
-  codesign --force --deep --sign "$IDENTITY" --keychain "$KC" "$APP"
-  echo "signed: $IDENTITY (stable TCC grants)"
-else
-  codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
-  echo "signed: ad-hoc (permissions reset on rebuild; run scripts/make-signing-cert.sh)"
-fi
+codesign --force --deep --sign - "$APP"
+echo "signed: ad-hoc"
 echo "bundled: $APP"
