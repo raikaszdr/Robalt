@@ -1,6 +1,6 @@
 # Robalt
 
-A native macOS manager for running several Roblox accounts side by side. Local-only: no account vault, no cloud service, and no input automation.
+A native macOS manager for running several Roblox accounts side by side. Local-only: no account vault and no cloud service. Input replay is opt-in only.
 
 > "Roblox" is a trademark of Roblox Corporation. Robalt is not affiliated with, endorsed by, or sponsored by Roblox Corporation.
 
@@ -14,7 +14,9 @@ A native macOS manager for running several Roblox accounts side by side. Local-o
 - **Discord** — webhook pings that mention your Discord user ID on a visual match, customizable rich presence, and selectable alert events.
 - **Settings** — searchable Appearance, Instances, Alerts, Diagnostics, and About sections; accent themes, corner styles, preview quality, launch stagger, MAIN account protection, quick launch links, event history, keyboard shortcuts, and config backup/restore.
 
-No squad automation, live input mirroring, or synthetic input is included.
+- **Macro recorder (opt-in)** — record your own keys and clicks on one account with timestamps and window-relative coordinates, then replay at the original rhythm on a focused follower window with loop modes and release-all-keys safety. Off until you accept the Roblox moderation-risk warning.
+
+No squad automation or live input mirroring is included.
 
 ## Requirements
 

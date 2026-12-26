@@ -3,7 +3,7 @@
 ## What Robalt is
 A macOS control panel for running several Roblox accounts side by side, watching their screens, and getting pinged on Discord when something appears on screen.
 
-**Explicitly out of scope:** squad / live input mirroring (permanently scrapped). **Phase 2:** live macro recorder/player (record keys/clicks on one instance, replay on another with the target window focused). v1 ships **no input automation** and therefore no moderation-risk surface.
+**Explicitly out of scope:** squad / live input mirroring (permanently scrapped). **Phase 2 (implemented):** opt-in macro recorder/player that records keys/clicks on one instance and replays them at the original rhythm on a focused follower window, with loop modes and release-all-keys safety, behind a moderation-risk warning. No background injection.
 
 ## v1 features
 1. **Instances** — create, launch, quit, and remove per-account Roblox app copies (RORORO-style copying + semaphore cleanup, verified against the local RORORO install).

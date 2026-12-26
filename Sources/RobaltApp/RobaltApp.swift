@@ -6,6 +6,7 @@ enum RobaltPage: String, CaseIterable, Identifiable {
     case instances = "Instances"
     case watch = "Watch"
     case discord = "Discord"
+    case macro = "Macro"
     case settings = "Settings"
     var id: String { rawValue }
 }
@@ -112,6 +113,7 @@ struct RobaltApp: App {
         case .instances: InstancesView()
         case .watch: WatchView()
         case .discord: DiscordView()
+        case .macro: MacroView()
         case .settings: SettingsView(page: $page)
         }
     }

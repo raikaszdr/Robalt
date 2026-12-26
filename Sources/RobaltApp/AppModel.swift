@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import AppKit
+import CoreGraphics
 import RobaltCore
 
 @MainActor
@@ -24,6 +25,18 @@ final class RobaltAppModel {
     var favoriteIDs: Set<UUID> = []
     var notes: [UUID: String] = [:]
     var isLaunchingAll = false
+
+    var macroAcceptedRisk: Bool = false
+    var macroRecording = false
+    var macroReplaying = false
+    var currentMacro: MacroRecording?
+    var macroLoop: MacroLoop = .once
+    var macroStatus: String?
+    var sourceInstanceID: UUID?
+    var targetInstanceID: UUID?
+    private var recorder: MacroRecorder?
+    private var replayer: MacroReplayer?
+    private nonisolated(unsafe) var emergencyReplayer: MacroReplayer?
 
     let previews = PreviewStore()
     let watcher = WatcherService()
@@ -113,6 +126,13 @@ final class RobaltAppModel {
             ConfigBackup.backup()
         } catch {
             errorMessage = "Could not read saved instances: \(error.localizedDescription)"
+        }
+        macroAcceptedRisk = defaults.bool(forKey: "macroRiskAccepted")
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.emergencyReplayer?.emergencyRelease()
+            Task { @MainActor in self?.stopMacroRecording() }
         }
         ensureMetricsTimer()
     }
@@ -463,6 +483,162 @@ final class RobaltAppModel {
             logEvent("settings", "Robalt", detail: "Started fresh; old files kept as .old")
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    func setMacroRiskAccepted(_ accepted: Bool) {
+        macroAcceptedRisk = accepted
+        defaults.set(accepted, forKey: "macroRiskAccepted")
+    }
+
+    var defaultSourceID: UUID? { sourceInstanceID ?? instances.first?.id }
+    var defaultTargetID: UUID? { targetInstanceID ?? instances.last?.id }
+
+    nonisolated private static func windowGeometry(for pid: pid_t?) -> MacroTargetWindow? {
+        guard let pid else { return nil }
+        let list = (CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID)
+                    as? [[String: Any]]) ?? []
+        guard let wid = PreviewWindowSelection.bestWindowID(in: list, for: pid),
+              let entry = list.first(where: { ($0[kCGWindowNumber as String] as? Int) == Int(wid) }),
+              let bounds = entry[kCGWindowBounds as String] as? [String: Any],
+              let x = bounds["X"] as? Int, let y = bounds["Y"] as? Int,
+              let width = bounds["Width"] as? Int, let height = bounds["Height"] as? Int else { return nil }
+        return MacroTargetWindow(origin: CGPoint(x: x, y: y), size: CGSize(width: width, height: height))
+    }
+
+    nonisolated private static func windowOrigin(for pid: pid_t?) -> CGPoint? {
+        windowGeometry(for: pid)?.origin
+    }
+
+    nonisolated private static func windowSize(for pid: pid_t?) -> CGSize? {
+        windowGeometry(for: pid)?.size
+    }
+
+    func startMacroRecording() {
+        guard macroAcceptedRisk else {
+            macroStatus = "Accept the moderation-risk warning before recording."
+            return
+        }
+        guard Permissions.current().accessibility else {
+            macroStatus = "Turn on Accessibility for Robalt in Privacy & Security first."
+            return
+        }
+        guard let id = defaultSourceID,
+              let instance = instances.first(where: { $0.id == id }),
+              let pid = instance.pid else {
+            macroStatus = "Launch the source account first."
+            return
+        }
+        sourceInstanceID = id
+        let rec = MacroRecorder(sourcePID: pid) {
+            Self.windowOrigin(for: pid)
+        }
+        do {
+            try rec.start { [weak self] result in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.macroRecording = false
+                    switch result {
+                    case .success(let recording):
+                        self.currentMacro = recording
+                        self.macroStatus = "Recorded \(recording.events.count) inputs over \(String(format: "%.1f", Double(recording.durationNs) / 1_000_000_000))s."
+                        self.logEvent("macro", instance.displayName, detail: "Recorded macro")
+                    case .failure(let error):
+                        self.macroStatus = error.localizedDescription
+                    }
+                }
+            }
+            recorder = rec
+            macroRecording = true
+            macroStatus = "Recording on \(instance.displayName). Stop when you are done."
+        } catch {
+            macroStatus = error.localizedDescription
+        }
+    }
+
+    func stopMacroRecording() {
+        recorder?.stop()
+        recorder = nil
+        macroRecording = false
+    }
+
+    func startMacroReplay() {
+        guard macroAcceptedRisk else {
+            macroStatus = "Accept the moderation-risk warning before replaying."
+            return
+        }
+        guard Permissions.current().accessibility else {
+            macroStatus = "Turn on Accessibility for Robalt in Privacy & Security first."
+            return
+        }
+        guard let recording = currentMacro else {
+            macroStatus = "Record or load a macro first."
+            return
+        }
+        guard let id = defaultTargetID,
+              let instance = instances.first(where: { $0.id == id }),
+              let pid = instance.pid else {
+            macroStatus = "Launch the follower account first."
+            return
+        }
+        targetInstanceID = id
+        let player = MacroReplayer(
+            targetPID: pid,
+            windowOrigin: { Self.windowOrigin(for: pid) },
+            windowSize: { Self.windowSize(for: pid) }
+        )
+        replayer = player
+        emergencyReplayer = player
+        macroReplaying = true
+        macroStatus = "Replaying on \(instance.displayName). Focus stays on that window."
+        logEvent("macro", instance.displayName, detail: "Started replay")
+        Task { @MainActor in
+            do {
+                try await player.replay(recording, loop: macroLoop)
+                await player.stop()
+                self.finishMacroReplay("Replay finished. All keys released.")
+            } catch {
+                await player.stop()
+                self.finishMacroReplay(error.localizedDescription)
+            }
+        }
+    }
+
+    private func finishMacroReplay(_ status: String) {
+        replayer = nil
+        emergencyReplayer = nil
+        macroReplaying = false
+        macroStatus = status
+    }
+
+    func stopMacroReplay() {
+        let player = replayer
+        guard player != nil || macroReplaying else { return }
+        Task { @MainActor in
+            await player?.stop()
+            self.finishMacroReplay("Replay stopped. All keys released.")
+        }
+    }
+
+    func saveMacro(to url: URL) {
+        guard let recording = currentMacro else {
+            macroStatus = "Record a macro before saving."
+            return
+        }
+        do {
+            try recording.encoded().write(to: url, options: .atomic)
+            macroStatus = "Macro saved."
+        } catch {
+            macroStatus = "Could not save macro: \(error.localizedDescription)"
+        }
+    }
+
+    func loadMacro(from url: URL) {
+        do {
+            currentMacro = try MacroRecording.decode(data: Data(contentsOf: url))
+            macroStatus = "Macro loaded."
+        } catch {
+            macroStatus = "Could not load macro: \(error.localizedDescription)"
         }
     }
 
