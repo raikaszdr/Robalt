@@ -31,7 +31,7 @@ struct MacroView: View {
                     }
                     Text("Synthetic keyboard and mouse input may violate Roblox's terms and can put accounts at risk. Robalt only replays macros you record yourself, with the follower window focused, and lifts every key on stop or focus loss.")
                         .font(.robaltBody(12)).foregroundStyle(theme.onSurfaceVariant)
-                    Button(model.macroAcceptedRisk ? "I understand the risk" : "I understand the risk, enable macros") {
+                    Button(model.macroAcceptedRisk ? "Disable macros" : "I understand the risk, enable macros") {
                         model.setMacroRiskAccepted(!model.macroAcceptedRisk)
                     }
                     .pillButton(model.macroAcceptedRisk ? .soft : .filled)
@@ -40,10 +40,10 @@ struct MacroView: View {
 
             HStack(spacing: 16) {
                 pickerCard(title: "Record on", selection: Binding(
-                    get: { model.sourceInstanceID ?? model.instances.first?.id },
+                    get: { model.defaultSourceID },
                     set: { model.sourceInstanceID = $0 }))
                 pickerCard(title: "Replay on", selection: Binding(
-                    get: { model.targetInstanceID ?? model.instances.last?.id },
+                    get: { model.defaultTargetID },
                     set: { model.targetInstanceID = $0 }))
             }
 
@@ -116,7 +116,7 @@ struct MacroView: View {
         }
         .fileExporter(isPresented: $showingSave, document: MacroDocument(recording: model.currentMacro),
                       contentType: .json, defaultFilename: "RobaltMacro.json") { result in
-            if case .success(let url) = result { model.saveMacro(to: url) }
+            if case .success = result { model.macroStatus = "Macro saved." }
         }
     }
 

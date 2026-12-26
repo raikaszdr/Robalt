@@ -1,6 +1,6 @@
 # Robalt
 
-A native macOS manager for running several Roblox accounts side by side. Local-only: no account vault, no cloud service, and no input automation.
+A native macOS manager for running several Roblox accounts side by side. Local-only: no account vault and no cloud service. Input replay is opt-in only.
 
 > "Roblox" is a trademark of Roblox Corporation. Robalt is not affiliated with, endorsed by, or sponsored by Roblox Corporation.
 

@@ -56,6 +56,43 @@ func runMacroModelTests() {
         try expect(unknownThrew, "unknown schema should be rejected")
     }
 
+    test("mappedPointScalesAndClampsIntoTargetWindow") {
+        let source = CGSize(width: 800, height: 600)
+        let target = MacroTargetWindow(origin: .init(x: 100, y: 50), size: CGSize(width: 400, height: 300))
+        let scaled = MacroCoordinate.mappedPoint(for: .init(x: 400, y: 300), sourceSize: source, target: target)
+        try expect(scaled == .init(x: 300, y: 200), "expected scaled point (300, 200), got \(scaled)")
+        let clamped = MacroCoordinate.mappedPoint(for: .init(x: 900, y: 900), sourceSize: source, target: target)
+        try expect(clamped == .init(x: 500, y: 350), "expected clamped point inside target, got \(clamped)")
+    }
+
+    test("validateRejectsMalformedEvents") {
+        let badMouse = MacroRecording(name: "Bad", sourceWindowSize: .init(width: 800, height: 600),
+                                      events: [MacroEvent(kind: .mouseDown, keyCode: nil, flags: 0,
+                                                          relativePoint: nil, button: 0, offsetNs: 0)],
+                                      durationNs: 0)
+        var mouseThrew = false
+        do { _ = try MacroRecording.decode(data: badMouse.encoded()) } catch { mouseThrew = true }
+        try expect(mouseThrew, "mouse event without relativePoint should be rejected")
+
+        let badKey = MacroRecording(name: "Bad", sourceWindowSize: .init(width: 800, height: 600),
+                                    events: [MacroEvent(kind: .keyDown, keyCode: nil, flags: 0,
+                                                        relativePoint: nil, button: nil, offsetNs: 0)],
+                                    durationNs: 0)
+        var keyThrew = false
+        do { _ = try MacroRecording.decode(data: badKey.encoded()) } catch { keyThrew = true }
+        try expect(keyThrew, "key event without keyCode should be rejected")
+    }
+
+    test("keyTrackerReleaseAllPostsMouseUpForPressedButtons") {
+        let tracker = MacroKeyTracker()
+        tracker.record(keyCode: 17, isDown: true)
+        tracker.record(button: 0, isDown: true, point: .init(x: 42, y: 84))
+        let releases = tracker.releaseAllEvents(offsetNs: 500)
+        try expect(releases.contains { $0.kind == .keyUp && $0.keyCode == 17 }, "held key must be released")
+        try expect(releases.contains { $0.kind == .mouseUp && $0.button == 0 && $0.relativePoint == .init(x: 42, y: 84) },
+                   "held mouse button must be released at its last point, got \(releases)")
+    }
+
     test("recordingJSONRoundTrip") {
         let rec = MacroRecording(
             id: UUID(), name: "Example", sourceWindowSize: .init(width: 1440, height: 900),

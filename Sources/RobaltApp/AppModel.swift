@@ -36,6 +36,7 @@ final class RobaltAppModel {
     var targetInstanceID: UUID?
     private var recorder: MacroRecorder?
     private var replayer: MacroReplayer?
+    private nonisolated(unsafe) var emergencyReplayer: MacroReplayer?
 
     let previews = PreviewStore()
     let watcher = WatcherService()
@@ -128,11 +129,11 @@ final class RobaltAppModel {
         }
         macroAcceptedRisk = defaults.bool(forKey: "macroRiskAccepted")
         NotificationCenter.default.addObserver(
-            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in Task { @MainActor in self?.stopMacroReplay() } }
-        NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
-        ) { [weak self] _ in Task { @MainActor in self?.stopMacroReplay() } }
+        ) { [weak self] _ in
+            self?.emergencyReplayer?.emergencyRelease()
+            Task { @MainActor in self?.stopMacroRecording() }
+        }
         ensureMetricsTimer()
     }
 
@@ -490,15 +491,27 @@ final class RobaltAppModel {
         defaults.set(accepted, forKey: "macroRiskAccepted")
     }
 
-    nonisolated private static func windowOrigin(for pid: pid_t?) -> CGPoint? {
+    var defaultSourceID: UUID? { sourceInstanceID ?? instances.first?.id }
+    var defaultTargetID: UUID? { targetInstanceID ?? instances.last?.id }
+
+    nonisolated private static func windowGeometry(for pid: pid_t?) -> MacroTargetWindow? {
         guard let pid else { return nil }
         let list = (CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID)
                     as? [[String: Any]]) ?? []
         guard let wid = PreviewWindowSelection.bestWindowID(in: list, for: pid),
               let entry = list.first(where: { ($0[kCGWindowNumber as String] as? Int) == Int(wid) }),
               let bounds = entry[kCGWindowBounds as String] as? [String: Any],
-              let x = bounds["X"] as? Int, let y = bounds["Y"] as? Int else { return nil }
-        return CGPoint(x: x, y: y)
+              let x = bounds["X"] as? Int, let y = bounds["Y"] as? Int,
+              let width = bounds["Width"] as? Int, let height = bounds["Height"] as? Int else { return nil }
+        return MacroTargetWindow(origin: CGPoint(x: x, y: y), size: CGSize(width: width, height: height))
+    }
+
+    nonisolated private static func windowOrigin(for pid: pid_t?) -> CGPoint? {
+        windowGeometry(for: pid)?.origin
+    }
+
+    nonisolated private static func windowSize(for pid: pid_t?) -> CGSize? {
+        windowGeometry(for: pid)?.size
     }
 
     func startMacroRecording() {
@@ -510,7 +523,7 @@ final class RobaltAppModel {
             macroStatus = "Turn on Accessibility for Robalt in Privacy & Security first."
             return
         }
-        guard let id = sourceInstanceID ?? instances.first?.id,
+        guard let id = defaultSourceID,
               let instance = instances.first(where: { $0.id == id }),
               let pid = instance.pid else {
             macroStatus = "Launch the source account first."
@@ -562,7 +575,7 @@ final class RobaltAppModel {
             macroStatus = "Record or load a macro first."
             return
         }
-        guard let id = targetInstanceID ?? instances.first?.id,
+        guard let id = defaultTargetID,
               let instance = instances.first(where: { $0.id == id }),
               let pid = instance.pid else {
             macroStatus = "Launch the follower account first."
@@ -571,33 +584,40 @@ final class RobaltAppModel {
         targetInstanceID = id
         let player = MacroReplayer(
             targetPID: pid,
-            windowOrigin: { Self.windowOrigin(for: pid) }
+            windowOrigin: { Self.windowOrigin(for: pid) },
+            windowSize: { Self.windowSize(for: pid) }
         )
         replayer = player
+        emergencyReplayer = player
         macroReplaying = true
         macroStatus = "Replaying on \(instance.displayName). Focus stays on that window."
         logEvent("macro", instance.displayName, detail: "Started replay")
         Task { @MainActor in
             do {
                 try await player.replay(recording, loop: macroLoop)
-                self.macroReplaying = false
-                self.replayer = nil
-                self.macroStatus = "Replay finished. All keys released."
+                await player.stop()
+                self.finishMacroReplay("Replay finished. All keys released.")
             } catch {
-                self.macroReplaying = false
-                self.replayer = nil
-                self.macroStatus = error.localizedDescription
+                await player.stop()
+                self.finishMacroReplay(error.localizedDescription)
             }
         }
     }
 
-    func stopMacroReplay() {
-        guard macroReplaying || replayer != nil else { return }
-        let player = replayer
+    private func finishMacroReplay(_ status: String) {
         replayer = nil
-        Task { await player?.stop() }
+        emergencyReplayer = nil
         macroReplaying = false
-        macroStatus = "Replay stopped. All keys released."
+        macroStatus = status
+    }
+
+    func stopMacroReplay() {
+        let player = replayer
+        guard player != nil || macroReplaying else { return }
+        Task { @MainActor in
+            await player?.stop()
+            self.finishMacroReplay("Replay stopped. All keys released.")
+        }
     }
 
     func saveMacro(to url: URL) {

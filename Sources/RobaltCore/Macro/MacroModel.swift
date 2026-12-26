@@ -44,8 +44,29 @@ public struct MacroRecording: Codable, Equatable, Sendable {
 
     public static func validate(_ recording: MacroRecording) throws {
         guard !recording.events.isEmpty else { throw MacroError.emptyRecording }
+        guard recording.events.count <= 10_000 else { throw MacroError.malformedMacro("Too many inputs in this macro.") }
         guard recording.sourceWindowSize.width > 0, recording.sourceWindowSize.height > 0 else {
             throw MacroError.invalidWindowSize
+        }
+        guard recording.durationNs <= 10_000_000_000_000 else {
+            throw MacroError.malformedMacro("Macro duration is too long.")
+        }
+        for (index, event) in recording.events.enumerated() {
+            guard event.offsetNs <= 10_000_000_000_000 else {
+                throw MacroError.malformedMacro("Input \(index + 1) has an invalid timestamp.")
+            }
+            switch event.kind {
+            case .keyDown, .keyUp:
+                guard event.keyCode != nil else {
+                    throw MacroError.malformedMacro("Input \(index + 1) is missing its key.")
+                }
+            case .mouseDown, .mouseUp:
+                guard let point = event.relativePoint,
+                      point.x.isFinite, point.y.isFinite,
+                      let button = event.button, button == 0 || button == 1 else {
+                    throw MacroError.malformedMacro("Input \(index + 1) is missing a valid mouse position or button.")
+                }
+            }
         }
     }
 
@@ -55,7 +76,12 @@ public struct MacroRecording: Codable, Equatable, Sendable {
     }
 
     public static func decode(data: Data) throws -> MacroRecording {
-        let recording = try JSONDecoder().decode(MacroRecording.self, from: data)
+        let recording: MacroRecording
+        do {
+            recording = try JSONDecoder().decode(MacroRecording.self, from: data)
+        } catch {
+            throw MacroError.malformedMacro("This file is not a valid Robalt macro.")
+        }
         try validate(recording)
         return recording
     }
@@ -73,6 +99,8 @@ public enum MacroError: Error, LocalizedError, Equatable {
     case nonPositiveLoopCount
     case windowNotFound(pid_t)
     case eventTapUnavailable
+    case focusLost(pid_t)
+    case malformedMacro(String)
 
     public var errorDescription: String? {
         switch self {
@@ -81,6 +109,8 @@ public enum MacroError: Error, LocalizedError, Equatable {
         case .nonPositiveLoopCount: return "Loop count must be at least 1."
         case .windowNotFound(let pid): return "No window found for process \(pid)."
         case .eventTapUnavailable: return "Accessibility is off. Turn on Robalt in Privacy & Security → Accessibility."
+        case .focusLost(let pid): return "The follower window lost focus. Replay stopped and all keys were released."
+        case .malformedMacro(let detail): return detail
         }
     }
 }
