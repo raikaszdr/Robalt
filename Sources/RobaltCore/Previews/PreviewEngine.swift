@@ -20,18 +20,13 @@ public actor PreviewEngine {
     }
 
     /// SCKit exposes `SCWindow.owningProcess` only on newer SDKs; on macOS 14 SDKs
-    /// match the CGWindowList pid to the SCWindowID instead.
+    /// match the CGWindowList pid to the SCWindowID instead. `.optionAll` is required
+    /// because fullscreen instances live on another Space and are absent from
+    /// `.optionOnScreenOnly` while a different Space is active.
     private func windowID(for pid: pid_t) -> CGWindowID? {
-        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        let options: CGWindowListOption = [.optionAll, .excludeDesktopElements]
         guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return nil }
-        for entry in list {
-            guard (entry[kCGWindowOwnerPID as String] as? pid_t) == pid,
-                  let wid = entry[kCGWindowNumber as String] as? Int,
-                  let bounds = entry[kCGWindowBounds as String] as? [String: Any],
-                  let height = bounds["Height"] as? Int, height > 100 else { continue }
-            return CGWindowID(wid)
-        }
-        return nil
+        return PreviewWindowSelection.bestWindowID(in: list, for: pid)
     }
 
     public func start(pid: pid_t, width: Int = 480, fps: Int = 12) async throws -> AsyncStream<CGImage> {
@@ -79,6 +74,39 @@ public actor PreviewEngine {
 
     public func stopAll() {
         for pid in streams.keys { stop(pid: pid) }
+    }
+}
+
+public enum PreviewWindowSelection {
+    /// Picks the largest window (>100pt tall) owned by `pid`, ignoring menu bars and other processes.
+    public static func bestWindowID(in entries: [[String: Any]], for pid: pid_t) -> CGWindowID? {
+        var best: (CGWindowID, Int)?
+        for entry in entries {
+            guard pidValue(entry[kCGWindowOwnerPID as String]) == pid,
+                  let number = entry[kCGWindowNumber as String] as? Int,
+                  let bounds = entry[kCGWindowBounds as String] as? [String: Any],
+                  let height = intValue(bounds["Height"]), height > 100,
+                  let width = intValue(bounds["Width"]) else { continue }
+            let area = height * width
+            if best == nil || area > best!.1 {
+                best = (CGWindowID(number), area)
+            }
+        }
+        return best?.0
+    }
+
+    private static func pidValue(_ value: Any?) -> pid_t? {
+        if let pid = value as? pid_t { return pid }
+        if let int = value as? Int, let converted = pid_t(exactly: int) { return converted }
+        if let number = value as? NSNumber { return number.int32Value }
+        return nil
+    }
+
+    private static func intValue(_ value: Any?) -> Int? {
+        if let int = value as? Int { return int }
+        if let double = value as? Double { return Int(double) }
+        if let number = value as? NSNumber { return number.intValue }
+        return nil
     }
 }
 

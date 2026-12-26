@@ -3,45 +3,6 @@ import CoreGraphics
 import SwiftUI
 import RobaltCore
 
-@MainActor
-@Observable
-final class PreviewStore {
-    private let engine = PreviewEngine()
-    @ObservationIgnored private nonisolated(unsafe) var tasks: [UUID: Task<Void, Never>] = [:]
-    var frames: [UUID: CGImage] = [:]
-    var onFrame: (@Sendable (UUID, CGImage) -> Void)?
-
-    func start(instance: RobloxInstance) {
-        guard let pid = instance.pid, tasks[instance.id] == nil else { return }
-        let id = instance.id
-        tasks[id] = Task { [weak self] in
-            guard let self, let stream = try? await self.engine.start(pid: pid) else { return }
-            var lastWatchCheck: Date = .distantPast
-            for await frame in stream {
-                await MainActor.run { self.frames[id] = frame }
-                let now = Date()
-                if now.timeIntervalSince(lastWatchCheck) >= 0.30 {
-                    lastWatchCheck = now
-                    self.onFrame?(id, frame)
-                }
-            }
-        }
-    }
-
-    func stop(instanceID: UUID) {
-        tasks.removeValue(forKey: instanceID)?.cancel()
-        frames.removeValue(forKey: instanceID)
-    }
-
-    func stopAll() {
-        for id in tasks.keys { stop(instanceID: id) }
-    }
-
-    nonisolated deinit {
-        for task in tasks.values { task.cancel() }
-    }
-}
-
 struct PreviewTile: View {
     let instance: RobloxInstance
     let image: CGImage?

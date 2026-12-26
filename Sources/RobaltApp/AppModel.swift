@@ -44,6 +44,9 @@ final class RobaltAppModel {
         previews.onFrame = { [weak self] id, frame in
             Task { await self?.watcher.ingest(frame: frame, instanceID: id) }
         }
+        previews.onError = { [weak self] _, message in
+            Task { @MainActor in self?.errorMessage = message }
+        }
         Task { [weak self] in
             await self?.watcher.setOnMatch { match in
                 Task { @MainActor in self?.recentMatches.insert(match, at: 0) }
