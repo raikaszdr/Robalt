@@ -7,7 +7,7 @@ struct IslandBar: View {
     @Environment(\.robaltTheme) private var theme
 
     private let sections: [(RobaltPage, String)] = [
-        (.instances, "▤"), (.watch, "◎"), (.discord, "◈"), (.settings, "⚙")
+        (.instances, "▤"), (.watch, "◎"), (.discord, "◈"), (.macro, "▶"), (.settings, "⚙")
     ]
 
     var body: some View {
