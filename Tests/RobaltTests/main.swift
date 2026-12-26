@@ -1,0 +1,8 @@
+runPaletteTests()
+runInstanceManagerTests()
+runLayoutServiceTests()
+runDiscordClientTests()
+runImageMatcherTests()
+runWatcherServiceTests()
+runPermissionsTests()
+finishTests()
