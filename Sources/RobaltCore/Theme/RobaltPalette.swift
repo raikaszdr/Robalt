@@ -18,19 +18,19 @@ public struct RobaltPalette: Sendable {
     public let isDark: Bool
 
     public init(seed: UInt32) {
-        // Calibrated signature ramp for the default Robalt cobalt seed (docs/design.md).
+        // Calibrated RoALT-inspired near-black ramp for the default Robalt cobalt seed.
         if seed == 0x4C6FFF {
-            surface = 0x111325
-            surfaceContainerLow = 0x181B32
-            surfaceContainer = 0x1E2240
-            surfaceContainerHigh = 0x262B4F
-            surfaceContainerHighest = 0x30365E
-            primary = 0xA8BCFF
-            onPrimary = 0x0E1633
-            primaryContainer = 0x344A9E
-            onPrimaryContainer = 0xE4EAFF
-            tertiary = 0x62E5D2
-            tertiaryContainer = 0x1D4F4B
+            surface = 0x0D0D10
+            surfaceContainerLow = 0x141418
+            surfaceContainer = 0x19191E
+            surfaceContainerHigh = 0x222228
+            surfaceContainerHighest = 0x2B2B33
+            primary = 0xF2F2F4
+            onPrimary = 0x0D0D10
+            primaryContainer = 0x24242A
+            onPrimaryContainer = 0xF2F2F4
+            tertiary = 0xB4F000
+            tertiaryContainer = 0x1E3A1E
             error = 0xFF8A9B
             isDark = true
             return

@@ -17,21 +17,21 @@ A macOS control panel for running several Roblox accounts side by side, watching
    - "Test alert" button to verify webhook + user ID without a live match.
 4. **Discord** — webhook URL, Discord user ID (entered before starting a farm), customizable Discord RPC status, test ping.
 
-## Visual system — Material 3 Expressive on a RoALT backbone
-Structure follows RoALT's familiar layout (left navigation + instance cards + compact controls). Look and feel follows Material 3 Expressive: vibrant dynamic tonal palettes, layered surfaces, pill geometry, bold editorial typography, spring physics.
+## Visual system — RoALT-inspired native macOS
+Structure and visual language follow RoALT: a near-black canvas, a centered island pill in the title bar, a capacity strip, dense preview cards with inline meters, and a searchable row-based Settings page. Subtle spring motion and bold typography carry over from the earlier Material 3 Expressive pass.
 
 ### Color & surfaces
-- Default seed: **Robalt cobalt `#4C6FFF`** (vibrant, ambient). Seed is user-changeable in Settings; a tonal palette is generated dynamically from any seed color (HCT-based), so the whole app recolors from one pick.
-- No pure `#FFFFFF` or `#000000` anywhere. Depth comes from layered tonal containers, **no drop shadows, no harsh borders**.
-- Default dark-ambient tokens (light variant uses the same tonal roles inverted):
-  - `surface` `#111325`
-  - `surface-container-low` `#181B32`
-  - `surface-container` `#1E2240`
-  - `surface-container-high` `#262B4F`
-  - `surface-container-highest` `#30365E`
-  - `primary` `#A8BCFF` / `on-primary` `#0E1633`
-  - `primary-container` `#344A9E` / `on-primary-container` `#E4EAFF`
-  - `tertiary` `#62E5D2` / `tertiary-container` `#1D4F4B`
+- Default seed: **Robalt cobalt `#4C6FFF`** drives dynamic accent recoloring (HCT-style); the default calibrated palette is RoALT-like near-black.
+- No pure `#FFFFFF` or `#000000` backgrounds. Depth comes from subtle steps and hairline dividers, no heavy shadows.
+- Default dark tokens:
+  - `surface` `#0D0D10`
+  - `surface-container-low` `#141418`
+  - `surface-container` `#19191E`
+  - `surface-container-high` `#222228`
+  - `surface-container-highest` `#2B2B33`
+  - `primary` `#F2F2F4` / `on-primary` `#0D0D10`
+  - `primary-container` `#24242A` / `on-primary-container` `#F2F2F4`
+  - `tertiary` `#B4F000` / `tertiary-container` `#1E3A1E`
   - `error` `#FF8A9B`
 
 ### Typography
@@ -40,28 +40,31 @@ Structure follows RoALT's familiar layout (left navigation + instance cards + co
 - Sentence case throughout. No all-caps eyebrow labels, no middle-dot meta strings, no numbered decorative markers. Hierarchy comes from scale, weight, and generous internal padding rather than divider lines.
 
 ### Shape
-- Full pills (`Capsule`) for all buttons, chips, inputs, segmented controls, and active navigation indicators.
-- 24pt continuous corner radius for cards, modals, bottom sheets, and drop zones.
-- 18pt continuous squircle for the primary FAB (add instance).
+- Full pills (`Capsule`) for buttons, chips, inputs, segmented controls, and the centered island bar.
+- 12pt–20pt continuous corner radius for cards and panels (configurable Corners setting: Soft / Default / Round).
+- Hairline `#222228` dividers between rows and cards.
 
-### Layout (left-aligned)
+### Layout
 ```
-+-------------------------------------------------------------------+
-|  [ Robalt ]                                        [ seed • ][+]  |
-+---------------+---------------------------------------------------+
-| ( Instances ) |  Your instances                       [ Tile ]    |
-|   Watch       |  [ + New instance ]  [ Start farm ]               |
-|   Discord     |  +----------------+  +----------------+           |
-|   Settings    |  |  [live preview]|  |  [live preview]|           |
-|               |  |  Account 1     |  |  Account 2     |           |
-|  pill slides  |  |  ( Running )   |  |  ( Stopped )   |           |
-|               |  | [Focus][Quit]  |  | [Launch]       |           |
-|               |  +----------------+  +----------------+           |
-+---------------+---------------------------------------------------+
++---------------------------------------------------------------------------+
+| ROBALT ▾     [ ▤ | ▶ | ◎ | ◉ | ⚙ | 2/2 running | ● 2 ]     ⟳ ▦ ⚙ − ▢ ×  |
++---------------------------------------------------------------------------+
+|  Overview   Previews   Monitor   +                                         |
+|  2 accounts playing                                                        |
+|  Auto-tile is off. Screen Recording is on.                                 |
+|  [ ● Plenty of room | CPU 24% | Memory 2.8 GB | Detailed | Tile | ... ]    |
+|  +-------------+  +-------------+  +-------------+  +-------------+        |
+|  | [preview]   |  | [preview]   |  | [preview]   |  | + Add acct   |        |
+|  | Account A       |  | Alt 02      |  | Example     |  |              |        |
+|  | CPU ▬ 24%   |  | CPU ▬ 14%   |  | Stopped     |  |              |        |
+|  | [Show][Min] |  | [Show][Min] |  | [Launch]    |  |              |        |
+|  +-------------+  +-------------+  +-------------+  +-------------+        |
++---------------------------------------------------------------------------+
 ```
-- **Watch** page: reference image drop zone (24pt), target pill (`Account 1` / `Account 2` / `All`), alert frequency segmented pill (`Once` | `Every appearance` | `Cooldown`), "Save match screenshot" toggle pill, "Test alert" pill, Recent Matches thumbnail strip.
-- **Discord** page: webhook pill input, user ID pill input, RPC status card, "Send test ping" pill.
-- Generous internal padding and gaps; zero divider lines.
+- **Watch** page: reference image drop zone, target pill, alert frequency segmented pill, "Save match screenshot" toggle, "Test alert", Recent Matches strip.
+- **Discord** page: webhook pill input, user ID pill input, RPC status, event toggles, "Send test ping".
+- **Settings** page: left search + Areas/Goals + section list; right title and label/description/control rows.
+- Compact Island mode collapses the sidebar into a horizontal pill rail.
 
 ### Motion (Material 3 Expressive springs)
 - **Spatial transitions** (nav pill slide, sheets, expanding cards): SwiftUI `.spring(response: 0.42, dampingFraction: 0.72)` — subtle overshoot-and-settle, ~350–450ms (equivalent to `cubic-bezier(0.38, 1.21, 0.22, 1.0)`).

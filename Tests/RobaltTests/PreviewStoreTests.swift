@@ -27,7 +27,7 @@ func runPreviewStoreTests() {
         )
         MainActor.assumeIsolated { store.start(instance: instance) }
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        try expect(reported != nil, "expected onError to report the capture failure")
+        try expect(reported.value != nil, "expected onError to report the capture failure")
         try expect(engine.startCalls == 1, "expected one start attempt, got \(engine.startCalls)")
         MainActor.assumeIsolated { store.start(instance: instance) }
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))

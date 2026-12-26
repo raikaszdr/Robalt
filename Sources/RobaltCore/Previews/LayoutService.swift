@@ -20,10 +20,24 @@ public enum LayoutService {
     }
 
     /// Exits fullscreen and sets equal AX frames for running instances.
+    /// Converts a top-left-origin CG frame into AX screen coordinates (top-left origin).
+    public static func axPosition(for frame: CGRect, screenFrame: NSRect) -> CGPoint {
+        CGPoint(
+            x: screenFrame.origin.x + frame.origin.x,
+            y: screenFrame.origin.y + screenFrame.height - frame.origin.y - frame.height
+        )
+    }
+
     public static func tile(instances: [RobloxInstance], screenFrame: NSRect) throws {
+        try tile(instances: instances, screenFrame: screenFrame, preset: .equal)
+    }
+
+    public static func tile(instances: [RobloxInstance], screenFrame: NSRect, preset: LayoutPreset) throws {
         // Prime the window-server connection before touching AX/ScreenCaptureKit.
         _ = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
-        let frames = layoutDescription(instances: instances, screenFrame: screenFrame)
+        let frames = preset == .equal
+            ? layoutDescription(instances: instances, screenFrame: screenFrame)
+            : LayoutPreset.frames(for: preset, instances: instances.count, screenFrame: screenFrame)
         for (instance, frame) in zip(instances, frames) {
             guard let pid = instance.pid,
                   let app = NSRunningApplication(processIdentifier: pid) else { continue }
@@ -38,7 +52,7 @@ public enum LayoutService {
                     _ = AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, kCFBooleanFalse!)
                     continue
                 }
-                var pos = CGPoint(x: frame.origin.x, y: frame.origin.y + (screenFrame.height - frame.height))
+                var pos = axPosition(for: frame, screenFrame: screenFrame)
                 var size = CGSize(width: frame.width, height: frame.height)
                 guard let pv = AXValueCreate(.cgPoint, &pos), let sv = AXValueCreate(.cgSize, &size) else { continue }
                 _ = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, pv)

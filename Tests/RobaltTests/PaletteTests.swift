@@ -4,17 +4,17 @@ import Foundation
 func runPaletteTests() {
     test("defaultSeedProducesSpecTokens") {
         let p = RobaltPalette(seed: 0x4C6FFF)
-        try expect(p.surface == 0x111325, "surface was \(String(p.surface, radix: 16))")
-        try expect(p.surfaceContainerLow == 0x181B32, "surfaceContainerLow")
-        try expect(p.surfaceContainer == 0x1E2240, "surfaceContainer")
-        try expect(p.surfaceContainerHigh == 0x262B4F, "surfaceContainerHigh")
-        try expect(p.surfaceContainerHighest == 0x30365E, "surfaceContainerHighest")
-        try expect(p.primary == 0xA8BCFF, "primary")
-        try expect(p.onPrimary == 0x0E1633, "onPrimary")
-        try expect(p.primaryContainer == 0x344A9E, "primaryContainer")
-        try expect(p.onPrimaryContainer == 0xE4EAFF, "onPrimaryContainer")
-        try expect(p.tertiary == 0x62E5D2, "tertiary")
-        try expect(p.tertiaryContainer == 0x1D4F4B, "tertiaryContainer")
+        try expect(p.surface == 0x0D0D10, "surface was \(String(p.surface, radix: 16))")
+        try expect(p.surfaceContainerLow == 0x141418, "surfaceContainerLow")
+        try expect(p.surfaceContainer == 0x19191E, "surfaceContainer")
+        try expect(p.surfaceContainerHigh == 0x222228, "surfaceContainerHigh")
+        try expect(p.surfaceContainerHighest == 0x2B2B33, "surfaceContainerHighest")
+        try expect(p.primary == 0xF2F2F4, "primary")
+        try expect(p.onPrimary == 0x0D0D10, "onPrimary")
+        try expect(p.primaryContainer == 0x24242A, "primaryContainer")
+        try expect(p.onPrimaryContainer == 0xF2F2F4, "onPrimaryContainer")
+        try expect(p.tertiary == 0xB4F000, "tertiary")
+        try expect(p.tertiaryContainer == 0x1E3A1E, "tertiaryContainer")
         try expect(p.error == 0xFF8A9B, "error")
     }
 

@@ -15,12 +15,25 @@ final class RobaltAppModel {
     var recentMatches: [WatchMatch] = []
     var watchMessage: String?
     var calibrationScore: Double?
+
+    var preferences: RobaltPreferences = .default
+    var metrics: [pid_t: ProcessMetrics] = [:]
+    var cpuHistory: [UUID: [Double]] = [:]
+    var events: [RobaltEvent] = []
+    var quickLinks: [QuickLink] = []
+    var favoriteIDs: Set<UUID> = []
+    var notes: [UUID: String] = [:]
+    var isLaunchingAll = false
+
     let previews = PreviewStore()
     let watcher = WatcherService()
 
     private let manager: InstanceManager
     private let rpc = DiscordRPCController()
+    private let metricsSampler = ProcessMetricsSampler()
     private let defaults = UserDefaults.standard
+    private var intentionalQuits: Set<UUID> = []
+    private nonisolated(unsafe) var metricsTimer: Timer?
 
     init(environment: InstanceEnvironment = RobloxInstall.defaultEnvironment()) {
         self.manager = InstanceManager(environment: environment)
@@ -30,6 +43,17 @@ final class RobaltAppModel {
                 let running = Set(snapshot.filter { $0.state == .running }.map(\.id))
                 for id in self.previews.frames.keys where !running.contains(id) {
                     self.previews.stop(instanceID: id)
+                    self.cpuHistory.removeValue(forKey: id)
+                }
+                for instance in self.instances where !running.contains(instance.id) && instance.state == .running {
+                    let intentional = self.intentionalQuits.remove(instance.id) != nil
+                    self.logEvent(intentional ? "quit" : "crash", instance.displayName,
+                                  detail: intentional ? "Instance stopped" : "Instance closed unexpectedly")
+                    if intentional && self.preferences.alerts.postQuits {
+                        Task { try? await DiscordClient.sendTestPing(settings: self.discord) }
+                    } else if !intentional && self.preferences.alerts.postCrashes {
+                        Task { try? await DiscordClient.sendTestPing(settings: self.discord) }
+                    }
                 }
                 self.instances = snapshot
             }
@@ -37,15 +61,16 @@ final class RobaltAppModel {
         if let data = defaults.data(forKey: "discordSettings"),
            let decoded = try? JSONDecoder().decode(DiscordSettings.self, from: data) {
             discord = decoded
-        } else {
-            discord = DiscordSettings()
         }
         rpc.update(settings: discord)
         previews.onFrame = { [weak self] id, frame in
             Task { await self?.watcher.ingest(frame: frame, instanceID: id) }
         }
         previews.onError = { [weak self] _, message in
-            Task { @MainActor in self?.errorMessage = message }
+            Task { @MainActor in
+                self?.errorMessage = message
+                self?.logEvent("error", "Robalt", detail: message)
+            }
         }
         Task { [weak self] in
             await self?.watcher.setOnMatch { match in
@@ -56,32 +81,120 @@ final class RobaltAppModel {
            let decoded = try? JSONDecoder().decode(WatchSettings.self, from: data) {
             watchSettings = decoded
         }
+        let prefsURL = EventHistory.defaultDirectory.appendingPathComponent("preferences.json")
+        if FileManager.default.fileExists(atPath: prefsURL.path) {
+            preferences = RobaltPreferences.load()
+        } else if let data = defaults.data(forKey: "robaltPreferences") {
+            preferences = RobaltPreferences.decode(data: data)
+        } else {
+            preferences = .default
+            let legacy = defaults.integer(forKey: "seedColor")
+            if legacy > 0 && legacy <= Int(UInt32.max) {
+                preferences.appearance.accentSeed = UInt32(legacy)
+            }
+        }
+        preferences.save()
+        Task { await watcher.setAlertsEnabled(preferences.alerts.postMatches) }
+        events = EventHistory.load().events
+        quickLinks = QuickLink.load()
+        favoriteIDs = Set((defaults.array(forKey: "favoriteIDs") as? [String] ?? []).compactMap(UUID.init))
+        notes = (defaults.dictionary(forKey: "instanceNotes") as? [String: String] ?? [:])
+            .reduce(into: [UUID: String]()) { result, pair in
+                if let id = UUID(uuidString: pair.key) { result[id] = pair.value }
+            }
         loadSavedReferenceImage()
         for instance in instances {
             Task { await watcher.setInstanceName(instance.displayName, for: instance.id) }
         }
-
         do {
             try manager.load()
             instances = manager.instances
             syncPreviews()
+            ConfigBackup.backup()
         } catch {
             errorMessage = "Could not read saved instances: \(error.localizedDescription)"
         }
+        ensureMetricsTimer()
+    }
+
+    deinit { metricsTimer?.invalidate() }
+
+    private func ensureMetricsTimer() {
+        guard metricsTimer == nil || !metricsTimer!.isValid else { return }
+        metricsTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.sampleMetrics() }
+        }
+    }
+
+    func updatePreferences(_ value: RobaltPreferences) {
+        let old = preferences
+        preferences = value.validated()
+        if let data = try? preferences.encoded() {
+            defaults.set(data, forKey: "robaltPreferences")
+        }
+        preferences.save()
+        Task { await watcher.setAlertsEnabled(preferences.alerts.postMatches) }
+        if old.previews.width != preferences.previews.width || old.previews.fps != preferences.previews.fps {
+            syncPreviews(force: true)
+        }
+        ConfigBackup.backup()
+    }
+
+    func logEvent(_ kind: String, _ instanceName: String, detail: String = "") {
+        var history = EventHistory(events: events)
+        history.append(RobaltEvent(kind: kind, instanceName: instanceName, detail: detail))
+        events = history.events
+    }
+
+    func sampleMetrics() {
+        let pids = instances.compactMap { $0.state == .running ? $0.pid : nil }
+        if pids.isEmpty {
+            metricsTimer?.invalidate()
+            metricsTimer = nil
+            metrics = [:]
+            return
+        }
+        let sampled = metricsSampler.sample(pids: pids)
+        metrics = sampled
+        for instance in instances {
+            guard let pid = instance.pid, let m = sampled[pid] else { continue }
+            var series = cpuHistory[instance.id] ?? []
+            series.append(m.cpuPercent)
+            if series.count > 30 { series = Array(series.suffix(30)) }
+            cpuHistory[instance.id] = series
+        }
+    }
+
+    var totalCPUPercent: Double {
+        instances.compactMap { $0.pid.flatMap { metrics[$0]?.cpuPercent } }.reduce(0, +)
+    }
+
+    var totalMemoryBytes: UInt64 {
+        instances.compactMap { $0.pid.flatMap { metrics[$0]?.memoryBytes } }.reduce(0, +)
+    }
+
+    var capacityLabel: String {
+        let gb = Double(totalMemoryBytes) / 1_073_741_824
+        if gb > 6.5 { return "Running tight" }
+        if gb > 4.5 { return "Getting full" }
+        return "Plenty of room"
     }
 
     func updateDiscord(_ settings: DiscordSettings) {
         if let data = try? JSONEncoder().encode(settings) {
             defaults.set(data, forKey: "discordSettings")
         }
+        discord = settings
         rpc.update(settings: settings)
     }
 
     func createInstance(named name: String) {
         do {
-            _ = try manager.createInstance(named: name)
+            let created = try manager.createInstance(named: name)
             instances = manager.instances
             errorMessage = nil
+            logEvent("launch", created.displayName, detail: "Account added")
+            ConfigBackup.backup()
         } catch let error as InstanceError {
             switch error {
             case .duplicateName: errorMessage = "An instance with that name already exists. Try another name."
@@ -100,44 +213,112 @@ final class RobaltAppModel {
             _ = try manager.launch(instance)
             instances = manager.instances
             errorMessage = nil
-            previews.start(instance: instances.first(where: { $0.id == instance.id })!)
+            logEvent("launch", instance.displayName, detail: "Started")
+            if preferences.alerts.postLaunches {
+                Task { try? await DiscordClient.sendTestPing(settings: self.discord) }
+            }
+            if let updated = instances.first(where: { $0.id == instance.id }) {
+                previews.start(instance: updated)
+            }
+            ensureMetricsTimer()
         } catch {
             errorMessage = "Could not launch \(instance.displayName): \(error.localizedDescription)"
+            logEvent("error", instance.displayName, detail: errorMessage ?? "")
+        }
+    }
+
+    func launchAll() {
+        let targets = BatchSelection.launchable(instances, mainAccountID: preferences.instances.mainAccountID)
+            .filter { $0.state != .running }
+        guard !targets.isEmpty else {
+            errorMessage = "No other accounts left to launch."
+            return
+        }
+        isLaunchingAll = true
+        let delayMs = preferences.instances.launchStaggerMs
+        Task { @MainActor in
+            for (index, instance) in targets.enumerated() {
+                if index > 0 && delayMs > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(delayMs) * 1_000_000)
+                }
+                launch(instance)
+            }
+            if preferences.instances.autoTile { tileWindows() }
+            isLaunchingAll = false
+        }
+    }
+
+    func stopAll() {
+        let targets = BatchSelection.launchable(instances, mainAccountID: preferences.instances.mainAccountID)
+        for instance in targets where instance.state == .running {
+            quit(instance)
         }
     }
 
     func quit(_ instance: RobloxInstance) {
+        intentionalQuits.insert(instance.id)
         manager.quit(instance)
         previews.stop(instanceID: instance.id)
+        cpuHistory.removeValue(forKey: instance.id)
+        metrics.removeValue(forKey: instance.pid ?? -1)
         instances = manager.instances
+        logEvent("quit", instance.displayName, detail: "Stopped")
     }
 
     func remove(_ instance: RobloxInstance) {
         do {
             try manager.remove(instance)
             previews.stop(instanceID: instance.id)
+            cpuHistory.removeValue(forKey: instance.id)
             instances = manager.instances
+            ConfigBackup.backup()
         } catch {
             errorMessage = "Could not remove \(instance.displayName): \(error.localizedDescription)"
         }
     }
 
+    func focus(_ instance: RobloxInstance) {
+        guard let pid = instance.pid else { return }
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
+        logEvent("focus", instance.displayName, detail: "Brought to front")
+    }
+
+    func minimize(_ instance: RobloxInstance) {
+        guard let pid = instance.pid else { return }
+        let ax = AXUIElementCreateApplication(pid)
+        var windows: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(ax, kAXWindowsAttribute as CFString, &windows) == .success,
+              let list = windows as? [AXUIElement] else { return }
+        for window in list {
+            _ = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue!)
+        }
+    }
+
+    func refreshPreview(_ instance: RobloxInstance) {
+        previews.stop(instanceID: instance.id)
+        previews.start(instance: instance)
+    }
+
     func tileWindows() {
         let running = instances.filter { $0.state == .running }
         guard !running.isEmpty else {
-            errorMessage = "Launch an account first, then tile its window."
+            errorMessage = "Launch an account first, then arrange its window."
             return
         }
-        let frame = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let frame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 860)
         do {
-            try LayoutService.tile(instances: running, screenFrame: frame)
+            let preset = LayoutPreset(rawValue: preferences.instances.layoutPreset) ?? .equal
+            try LayoutService.tile(instances: running, screenFrame: frame, preset: preset)
             errorMessage = nil
         } catch {
             errorMessage = "Could not arrange windows: \(error.localizedDescription)"
         }
     }
 
-    func syncPreviews() {
+    func syncPreviews(force: Bool = false) {
+        if force {
+            for instance in instances { previews.stop(instanceID: instance.id) }
+        }
         for instance in instances where instance.state == .running {
             previews.start(instance: instance)
         }
@@ -222,6 +403,66 @@ final class RobaltAppModel {
             watchMessage = "No match in the current preview. Try a sharper reference image or lower the threshold."
         } else {
             watchMessage = "Match found in the current preview (score \(String(format: "%.2f", result!.score)))."
+        }
+    }
+
+    func toggleFavorite(_ id: UUID) {
+        if favoriteIDs.contains(id) { favoriteIDs.remove(id) } else { favoriteIDs.insert(id) }
+        defaults.set(favoriteIDs.map(\.uuidString), forKey: "favoriteIDs")
+    }
+
+    func setNote(_ note: String, for id: UUID) {
+        notes[id] = note
+        let keyed = notes.reduce(into: [:]) { result, pair in result[pair.key.uuidString] = pair.value }
+        defaults.set(keyed, forKey: "instanceNotes")
+    }
+
+    func addQuickLink(title: String, url: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let linkURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, linkURL.hasPrefix("https://") || linkURL.hasPrefix("roblox://") else {
+            errorMessage = "Enter a title and a https:// or roblox:// link."
+            return
+        }
+        quickLinks.insert(QuickLink(title: trimmed, url: linkURL), at: 0)
+        QuickLink.save(quickLinks)
+    }
+
+    func removeQuickLink(_ link: QuickLink) {
+        quickLinks.removeAll { $0.id == link.id }
+        QuickLink.save(quickLinks)
+    }
+
+    func restoreBackup() {
+        do {
+            try ConfigBackup.restore()
+            try manager.load()
+            instances = manager.instances
+            preferences = RobaltPreferences.load()
+            if let data = try? preferences.encoded() {
+                defaults.set(data, forKey: "robaltPreferences")
+            }
+            RobaltTheme.preferredReducedMotion = preferences.appearance.reduceMotion
+            syncPreviews()
+            errorMessage = nil
+            logEvent("settings", "Robalt", detail: "Restored last good configuration")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func startFresh() {
+        do {
+            try ConfigBackup.startFresh()
+            instances = []
+            preferences = .default
+            defaults.removeObject(forKey: "robaltPreferences")
+            preferences.save()
+            RobaltTheme.preferredReducedMotion = false
+            errorMessage = nil
+            logEvent("settings", "Robalt", detail: "Started fresh; old files kept as .old")
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
