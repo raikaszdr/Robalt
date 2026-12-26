@@ -78,6 +78,9 @@ public actor WatcherService {
     private var lastAlert: [UUID: Date] = [:]
     private var sessionAlerted = false
     private var active = false
+    private var alertsEnabled = true
+
+    public func setAlertsEnabled(_ enabled: Bool) { alertsEnabled = enabled }
 
     public private(set) var recentMatches: [WatchMatch] = []
     public var onMatch: (@Sendable (WatchMatch) -> Void)?
@@ -158,7 +161,9 @@ public actor WatcherService {
         if recentMatches.count > 20 { recentMatches = Array(recentMatches.prefix(20)) }
 
         let name = instanceNames[instanceID] ?? "an instance"
-        await environment.ping(MatchNotification(instanceName: name, screenshotURL: screenshotURL))
+        if alertsEnabled {
+            await environment.ping(MatchNotification(instanceName: name, screenshotURL: screenshotURL))
+        }
         onMatch?(match)
     }
 }

@@ -53,6 +53,14 @@ extension View {
     func pillButton(_ style: PillStyle = .tonal) -> some View {
         buttonStyle(PillButtonStyle(style: style))
     }
+
+    func pillInput(_ style: PillStyle = .soft) -> some View {
+        self.textFieldStyle(.plain)
+            .font(.robaltBody(13))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Capsule().fill(style == .filled ? Color(hex: 0x19191E) : Color(hex: 0x222228)))
+    }
 }
 
 // MARK: - 24pt expressive cards
@@ -67,12 +75,14 @@ struct ExpressiveCard<Content: View>: View {
     @State private var pressed = false
 
     var body: some View {
-        let radius: CGFloat = pressed ? RobaltMotion.pressCornerRadius : RobaltMotion.cardCornerRadius
+        let radius: CGFloat = pressed ? max(6, theme.cardRadius - 4) : theme.cardRadius
         content()
-            .padding(22)
+            .padding(20)
             .background {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(surface(theme))
+                    .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .stroke(theme.border, lineWidth: 1))
                     .animation(RobaltTheme.pressAnimation, value: pressed)
             }
             .scaleEffect(pressed ? RobaltMotion.pressScale : 1)

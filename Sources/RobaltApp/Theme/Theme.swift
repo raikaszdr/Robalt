@@ -5,8 +5,20 @@ import RobaltCore
 
 struct RobaltTheme: Sendable {
     let palette: RobaltPalette
+    let cornerStyle: String
 
-    init(seed: UInt32) { palette = RobaltPalette(seed: seed) }
+    init(seed: UInt32, cornerStyle: String = "default") {
+        palette = RobaltPalette(seed: seed)
+        self.cornerStyle = cornerStyle
+    }
+
+    var cardRadius: CGFloat {
+        switch cornerStyle {
+        case "soft": return 8
+        case "round": return 18
+        default: return 12
+        }
+    }
 
     var surface: Color { Color(hex: palette.surface) }
     var surfaceContainerLow: Color { Color(hex: palette.surfaceContainerLow) }
@@ -21,11 +33,16 @@ struct RobaltTheme: Sendable {
     var tertiaryContainer: Color { Color(hex: palette.tertiaryContainer) }
     var error: Color { Color(hex: palette.error) }
 
-    var onSurface: Color { Color(hex: 0xE8EAFF) }
-    var onSurfaceVariant: Color { Color(hex: 0xB4B9D6) }
+    var onSurface: Color { Color(hex: 0xF2F2F4) }
+    var onSurfaceVariant: Color { Color(hex: 0x8E8E99) }
+    var border: Color { Color(hex: 0x26262C) }
+    var divider: Color { Color(hex: 0x1E1E24) }
+    var good: Color { Color(hex: 0x4ADE80) }
+
+    nonisolated(unsafe) static var preferredReducedMotion: Bool = false
 
     static var reduceMotion: Bool {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        preferredReducedMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
     static var spatialAnimation: Animation {
@@ -40,7 +57,7 @@ struct RobaltTheme: Sendable {
     }
 
     static var fadeAnimation: Animation {
-        .easeOut(duration: RobaltMotion.fadeDuration)
+        reduceMotion ? .linear(duration: 0.01) : .easeOut(duration: RobaltMotion.fadeDuration)
     }
 }
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import RobaltCore
 
 enum RobaltPage: String, CaseIterable, Identifiable {
@@ -11,15 +12,18 @@ enum RobaltPage: String, CaseIterable, Identifiable {
 
 @main
 struct RobaltApp: App {
-    @AppStorage("seedColor") private var seedColor: Int = 0x4C6FFF
     @State private var page: RobaltPage = .instances
     @State private var model = RobaltAppModel()
     @State private var permissions = Permissions.current()
     @State private var showPermissions = false
-    @Namespace private var navNamespace
+
+    private var seed: UInt32 {
+        UInt32(clamping: max(0, Int(model.preferences.appearance.accentSeed)))
+    }
 
     init() {
         RobaltFonts.register()
+        RobaltTheme.preferredReducedMotion = model.preferences.appearance.reduceMotion
         DispatchQueue.main.async { NSApp.setActivationPolicy(.regular) }
     }
 
@@ -28,98 +32,87 @@ struct RobaltApp: App {
             mainView
                 .frame(minWidth: 980, minHeight: 680)
                 .preferredColorScheme(.dark)
-                .environment(\.robaltTheme, RobaltTheme(seed: UInt32(seedColor)))
+                .environment(\.robaltTheme, RobaltTheme(
+                    seed: seed,
+                    cornerStyle: model.preferences.appearance.cornerStyle))
                 .environment(model)
                 .onAppear {
                     NSApp.setActivationPolicy(.regular)
+                    RobaltTheme.preferredReducedMotion = model.preferences.appearance.reduceMotion
                     permissions = Permissions.requestIfNeeded()
                     if !permissions.allGranted { showPermissions = true }
+                }
+                .onChange(of: model.preferences.appearance.reduceMotion) { _, value in
+                    RobaltTheme.preferredReducedMotion = value
                 }
                 .sheet(isPresented: $showPermissions) {
                     PermissionsView(state: permissions, onAccept: { showPermissions = false })
                 }
         }
         .windowStyle(.titleBar)
-        .defaultSize(width: 1180, height: 780)
+        .defaultSize(width: 1280, height: 820)
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            CommandMenu("Robalt") {
+                Button("Launch all") { model.launchAll() }.keyboardShortcut("l", modifiers: .command)
+                Button("Arrange windows") { model.tileWindows() }.keyboardShortcut("t", modifiers: .command)
+                Button("Refresh previews") { model.syncPreviews(force: true) }.keyboardShortcut("r", modifiers: .command)
+                Button("Settings…") { page = .settings }.keyboardShortcut(",", modifiers: .command)
+            }
+        }
     }
 
     private var mainView: some View {
-        MainView(page: $page, seedColor: $seedColor, navNamespace: navNamespace)
-    }
-}
-
-private struct MainView: View {
-    @Binding var page: RobaltPage
-    @Binding var seedColor: Int
-    let navNamespace: Namespace.ID
-    @Environment(\.robaltTheme) private var theme
-
-    var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 22) {
-                HStack(spacing: 10) {
-                    Circle().fill(theme.primary).frame(width: 12, height: 12)
-                    Text("Robalt")
-                        .font(.robaltTitle(22))
-                        .foregroundStyle(theme.onSurface)
-                        .tracking(-0.4)
+        VStack(spacing: 0) {
+            IslandBar(page: $page)
+            HStack(spacing: 0) {
+                if !model.preferences.interface.compactIsland && page != .instances {
+                    sidebar
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 26)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(RobaltPage.allCases) { item in
-                        Button {
-                            withAnimation(RobaltTheme.spatialAnimation) { page = item }
-                        } label: {
-                            HStack(spacing: 12) {
-                                Text(item.rawValue)
-                                    .font(.robaltLabel(14))
-                                Spacer()
-                            }
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 12)
-                            .foregroundStyle(page == item ? theme.onPrimaryContainer : theme.onSurfaceVariant)
-                            .background {
-                                if page == item {
-                                    Capsule()
-                                        .fill(theme.primaryContainer)
-                                        .matchedGeometryEffect(id: "main-nav", in: navNamespace)
-                                }
-                            }
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .animation(RobaltTheme.spatialAnimation, value: page)
-
-                Spacer()
-                StatusChip(text: "v1 · no automation", tone: .neutral)
-                    .padding(.horizontal, 22)
-                    .padding(.bottom, 24)
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(24)
+                    .background(theme.surface)
             }
-            .frame(width: 220)
-            .background(theme.surfaceContainerLow)
-
-            VStack(alignment: .leading, spacing: 24) {
-                switch page {
-                case .instances:
-                    InstancesView()
-                case .watch:
-                    WatchView()
-                case .discord:
-                    DiscordView()
-                case .settings:
-                    SettingsView(seedColor: $seedColor)
-                }
-                Spacer()
-            }
-            .padding(32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(theme.surface)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(theme.surface)
+    }
+
+    private var theme: RobaltTheme {
+        RobaltTheme(seed: seed, cornerStyle: model.preferences.appearance.cornerStyle)
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(RobaltPage.allCases) { item in
+                Button {
+                    withAnimation(RobaltTheme.spatialAnimation) { page = item }
+                } label: {
+                    HStack(spacing: 10) {
+                        Text(item.rawValue).font(.robaltLabel(13))
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .foregroundStyle(page == item ? theme.onSurface : theme.onSurfaceVariant)
+                    .background(Capsule().fill(page == item ? theme.surfaceContainerHigh : .clear))
+                    .contentShape(Capsule())
+                }.buttonStyle(.plain)
+            }
+            Spacer()
+            StatusChip(text: "Local only", tone: .neutral).padding(16)
+        }
+        .frame(width: 180)
+        .background(theme.surfaceContainerLow)
+        .overlay(alignment: .trailing) { Rectangle().fill(theme.divider).frame(width: 1) }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch page {
+        case .instances: InstancesView()
+        case .watch: WatchView()
+        case .discord: DiscordView()
+        case .settings: SettingsView(page: $page)
+        }
     }
 }
